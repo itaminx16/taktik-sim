@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ТАКТИК — Штабна Карта v1.0</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <meta name="theme-color" content="#0f172a" />
+  <link id="leaflet-css" rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <div id="map"></div>
+  <canvas id="tactical-canvas"></canvas>
+
+  <!-- Верхня панель HUD -->
+  <div id="top-hud">
+    <div class="hud-group">
+      <button class="btn" id="btn-menu" title="Головне меню">🏠</button>
+      <button class="btn" id="btn-layers" title="Карта та Шари">🗺️ Карта</button>
+      <button class="btn" id="btn-tools" title="Інструменти Army Map">📐</button>
+      <button class="btn" id="btn-roster" title="Список військ та КСП">🪖 Війська</button>
+      <button class="btn" id="btn-op-box" title="Режим рамки виділення (або Shift + тягнути мишею)">⬚ Рамка</button>
+    </div>
+
+    <div class="hud-group" id="speed-group">
+      <button class="btn" data-speed="0" title="Пауза">⏸</button>
+      <button class="btn" data-speed="0.5" title="Тактичне сповільнення">0.5x</button>
+      <button class="btn active" data-speed="1" title="Штабний темп">1x</button>
+      <button class="btn" data-speed="2" title="Марш 2x">2x</button>
+      <button class="btn" data-speed="3" title="Марш 3x">3x</button>
+    </div>
+
+    <div class="hud-group">
+      <div class="front-pill" title="Очки Управління (ОУ) та контроль території">
+        <span>ОУ: <b id="hud-ou">1000</b></span>
+        <div class="front-bar">
+          <div id="bar-blue" style="width:50%;background:#3b82f6;"></div>
+          <div id="bar-red" style="width:50%;background:#dc2626;"></div>
+        </div>
+        <span id="pct-blue">50%</span>
+      </div>
+      <button class="btn" id="btn-mute" title="Звук (ВКЛ/ВИКЛ)">🔊</button>
+      <button class="btn" id="btn-log" title="Журнал бою">📜</button>
+      <button class="btn" id="btn-guide" title="Бойовий Статут / Навчання">📖</button>
+    </div>
+  </div>
+
+  <!-- Панель коаліції для 2v2 та 3v3 -->
+  <div id="coalition-bar"></div>
+
+  <!-- Верхня панель ротного вуличного бою (CQB) -->
+  <div id="cqb-top-strip">
+    <div id="cqb-top-stats" class="cqb-stats-strip">Рота (Ви): 69 • Ворог: ~69</div>
+    <div class="cqb-top-btns">
+      <button class="btn coal-start-btn" id="btn-cqb-start-battle" style="display:none;" title="Завершити фазу планування і почати вуличний бій">▶ Почати бій</button>
+      <span id="cqb-ally-btns" style="display:none;gap:4px;align-items:center;">
+        <button class="btn cqb-ally-btn" data-cqb-ally="attack" title="Направити найближчу союзну роту на штурм">🎯 Союз: Штурм</button>
+        <button class="btn cqb-ally-btn" data-cqb-ally="defend" title="Прикрити вказаний рубіж союзною ротою">🛡️ Союз: Тримати</button>
+        <button class="btn cqb-ally-btn" data-cqb-ally="support" title="Запросити дим або 120мм міномет від союзника">💥 Союз: Дим/Арта</button>
+      </span>
+      <button class="btn" id="btn-cqb-labels" title="Показати/приховати всі мітки відділень на карті">🏷️ Мітки</button>
+      <button class="btn" id="btn-cqb-restart" title="Швидкий рестарт поточного бою">🔄</button>
+      <button class="btn active" id="btn-cqb-touch-mode" title="Перемикач: Рамка виділення або Перетягування карти">⬚ Рамка</button>
+      <button class="btn" id="btn-cqb-order-tap" title="Наступний тап по карті — наказ вибраним (для сенсора)">🎯 Наказ тапом</button>
+      <button class="btn" id="btn-cqb-menu" title="Головне меню">🏠 Меню</button>
+    </div>
+  </div>
+
+  <!-- Бокова панель складу роти (ORBAT) для CQB -->
+  <div id="cqb-orbat-panel">
+    <div class="cqb-orbat-head">
+      <span>🪖 Склад роти</span>
+      <button class="btn" id="btn-cqb-orbat-toggle" title="Згорнути / Розгорнути">◀</button>
+    </div>
+    <div id="cqb-orbat-list"></div>
+  </div>
+
+  <!-- Кнопка швидкого скасування активного інструмента -->
+  <button id="cancel-action-bar">✖ Скасувати вибір (Esc)</button>
+
+  <!-- Панель Карти -->
+  <div class="drawer" id="drawer-layers">
+    <h4>Базові карти (Google Maps, Esri ArcGIS та OSM)</h4>
+    <div class="grid-2">
+      <button class="btn active" data-layer="dark">🌑 Штабна темна (Esri)</button>
+      <button class="btn" data-layer="osmDark">🖤 Темна детальна (OSM)</button>
+      <button class="btn" data-layer="googleHybrid">🛰️ Google Супутник</button>
+      <button class="btn" data-layer="googleMap">🗺️ Google Карта</button>
+      <button class="btn" data-layer="topo">⛰️ Топографічна (Esri)</button>
+      <button class="btn" data-layer="sat">📡 Супутник (Esri)</button>
+      <button class="btn" data-layer="osm">🌍 OpenStreetMap</button>
+      <button class="btn" data-layer="offlineGrid">📐 Тактична сітка (Офлайн)</button>
+      <button class="btn" id="btn-toggle-night" style="grid-column:span 2;">🌙 Нічний фільтр: ВИКЛ</button>
+    </div>
+    <h4>Параметри обстановки</h4>
+    <div class="grid-2">
+      <button class="btn active" id="btn-toggle-paint">Лінія фронту: ВКЛ</button>
+      <button class="btn" id="btn-toggle-fog">Туман війни: ВИКЛ</button>
+      <button class="btn" id="btn-toggle-terrain" style="grid-column:span 2;">🌲 Контури рельєфу: ВИКЛ</button>
+    </div>
+    <h4>Швидкий перехід по регіонах</h4>
+    <div class="grid-2">
+      <button class="btn" data-fly="49.9935,36.2304,11">Харків</button>
+      <button class="btn" data-fly="50.0735,36.7980,12">Сіверський Донець</button>
+      <button class="btn" data-fly="49.7114,37.6210,12">Куп'янськ</button>
+      <button class="btn" data-fly="48.3050,24.4200,11">Карпати</button>
+      <button class="btn" data-fly="48.4647,35.0462,11">Дніпро</button>
+      <button class="btn" data-fly="50.4501,30.5234,11">Київ</button>
+    </div>
+    <h4>Офлайн-кеш для телефону</h4>
+    <div class="grid-2" style="margin-bottom:4px;">
+      <button class="btn sb-play-btn" id="btn-cache-offline-area">📥 Закешувати район</button>
+      <button class="btn danger-outline" id="btn-clear-tile-cache">🗑️ Очистити кеш</button>
+    </div>
+    <div id="offline-cache-status" style="font-size:10.5px;color:var(--text-muted);">Збережені тайли: —</div>
+  </div>
+
+  <!-- Панель інструментів Army Map -->
+  <div class="drawer right" id="drawer-tools">
+    <h4>Інструменти Army Map</h4>
+    <div class="tool-group-lbl">Штабна розмітка (планування)</div>
+    <div class="grid-2">
+      <button class="btn" data-tool="arrow">➡️ Стрілка</button>
+      <button class="btn" data-tool="phaseline">📏 Рубіж (PL)</button>
+      <button class="btn" data-tool="marker">📍 Орієнтир</button>
+      <button class="btn" data-tool="ruler">📐 Далекомір</button>
+    </div>
+    <div class="arrow-col-row">
+      <span style="font-size:10px;color:var(--text-muted);">Колір стрілки:</span>
+      <button class="btn active" data-arrowcol="blue">Синя</button>
+      <button class="btn" data-arrowcol="red">Червона</button>
+      <button class="btn" data-arrowcol="gray">Сіра</button>
+    </div>
+    <button class="btn" style="width:100%;margin-bottom:8px;" data-tool="eraser">🧹 Гумка (1 тап по мітці)</button>
+
+    <div class="tool-group-lbl">Тактичні зони (бойовий ефект)</div>
+    <div class="grid-2" style="margin-bottom:8px;">
+      <button class="btn" data-tool="killzone">🎯 Вогневий мішок<br><small style="font-size:9px;color:var(--text-muted);">+35% втрат, макс. 2</small></button>
+      <button class="btn" data-tool="op">👁️ СП 4.5 км<br><small style="font-size:9px;color:var(--text-muted);">30 ОУ, у зоні КСП, ≤3</small></button>
+    </div>
+    <button class="btn danger-outline" style="width:100%;" id="btn-clear-drawings">🗑️ Очистити розмітку</button>
+  </div>
+
+  <!-- Список військ та КСП -->
+  <div class="drawer" id="drawer-roster">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <h4 style="margin:0;">🪖 Ваші КСП та Підрозділи</h4>
+      <button class="btn" id="btn-close-roster">✕</button>
+    </div>
+    <div id="roster-list"></div>
+  </div>
+
+  <!-- Журнал бою (згорнутий за замовчуванням) -->
+  <div class="drawer right" id="drawer-log">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <h4 style="margin:0;">📜 Журнал бойових дій</h4>
+      <button class="btn" id="btn-close-log">✕</button>
+    </div>
+    <div id="combat-log-list"></div>
+  </div>
+
+  <!-- Постійна нижня панель командування -->
+  <div id="bottom-command-bar">
+    <div class="cmd-top-row">
+      <div style="font-size:11px;font-weight:700;color:var(--text-primary);">
+        ОУ: <span id="dock-ou">1000</span> <small style="color:var(--text-muted);" id="dock-income">(+56/10с)</small>
+      </div>
+      <div class="hq-chips-row">
+        <button class="hq-chip" data-quick-hq="hq_corps">Корпус</button>
+        <button class="hq-chip" data-quick-hq="hq_bde">Бригада</button>
+        <button class="hq-chip" data-quick-hq="hq_bn">Батальйон</button>
+      </div>
+      <div id="sandbox-controls" style="display:none;gap:4px;align-items:center;flex-wrap:wrap;">
+        <select id="sb-owner-select" class="sb-select" title="Власник юніта або об'єкта">
+          <option value="blue_player">Ви (Сині)</option>
+          <option value="blue_shared">КСП (Спільний)</option>
+          <option value="blue_ally_1">Союзник-1</option>
+          <option value="blue_ally_2">Союзник-2</option>
+          <option value="red_bot_1">Ворог-1 (Ч)</option>
+          <option value="red_bot_2">Ворог-2 (Ч)</option>
+          <option value="red_bot_3">Ворог-3 (Ч)</option>
+        </select>
+        <button class="btn" data-sb-obj="node" title="Поставити опорний вузол">★ Вузол</button>
+        <button class="btn" data-sb-obj="bridge" title="Поставити переправу/міст">🌉 Міст</button>
+        <button class="btn" data-sb-obj="mine" title="Поставити мінне поле">💥 Міни</button>
+        <button class="btn" id="btn-sandbox-brush" title="Малювати лінію фронту">🎨 Фронт</button>
+        <button class="btn" id="btn-sb-auto" title="Автоматично розставити штаби й війська">⚡ Авто</button>
+        <button class="btn" id="btn-sandbox-io" title="Експорт / Імпорт JSON">JSON</button>
+        <button class="btn sb-play-btn" id="btn-sb-play-toggle">▶ Грати бій</button>
+      </div>
+    </div>
+
+    <div class="deploy-strip" id="deploy-strip"></div>
+  </div>
+
+  <!-- Нижня панель управління ротою у вуличному бою (CQB) -->
+  <div id="cqb-bottom-bar">
+    <div class="cqb-row cqb-platoon-row">
+      <button class="btn cqb-platoon-btn" data-cqb-platoon="1">1: Взв-1</button>
+      <button class="btn cqb-platoon-btn" data-cqb-platoon="2">2: Взв-2</button>
+      <button class="btn cqb-platoon-btn" data-cqb-platoon="3">3: Взв-3</button>
+      <button class="btn cqb-platoon-btn" data-cqb-platoon="4">4: Вогн/Мед</button>
+      <button class="btn cqb-platoon-btn" data-cqb-platoon="5">5: Снп/БПЛА</button>
+      <button class="btn cqb-platoon-btn" data-cqb-platoon="6">6: Броня</button>
+      <span class="cqb-sep">|</span>
+      <button class="btn" data-cqb-stance="free">⚔️ Штурм</button>
+      <button class="btn" data-cqb-stance="crouch">🛡️ Укриття</button>
+      <button class="btn" data-cqb-stance="stop">🛑 Стоп</button>
+      <button class="btn" data-cqb-stance="roe_toggle">🔥 Вогонь</button>
+      <span class="cqb-sep">|</span>
+      <button class="btn" id="btn-cqb-embark" title="Посадити виділену піхоту в найближчу БМП-2 (або ПКМ по БМП)">🚐 В БМП</button>
+      <button class="btn" id="btn-cqb-disembark" title="Висадити десант із БМП-2 (клавіша U)">🏃 Висадка (U)</button>
+      <button class="btn" id="btn-cqb-facing" title="Задати напрямок лобової броні / сектор вогню (або затиснути ПКМ і потягнути)">🧭 Сектор</button>
+    </div>
+    <div class="cqb-inspector" id="cqb-inspector"></div>
+    <div class="cqb-row cqb-support-row" id="cqb-support-row"></div>
+  </div>
+
+  <!-- Картка КСП / Штабу (z-index: 3000) -->
+  <div id="hq-panel">
+    <div class="panel-header">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div id="hq-panel-svg"></div>
+        <div>
+          <div style="font-size:13.5px;font-weight:700;" id="hq-panel-title">X КСП Бригади</div>
+          <div style="font-size:11px;color:var(--text-muted);" id="hq-panel-sub">📡 Розгорнутий • Зона управління: 30 км</div>
+        </div>
+      </div>
+      <button class="btn" id="btn-close-hq">✕ Закрити</button>
+    </div>
+
+    <div class="stats-grid" id="hq-panel-stats"></div>
+
+    <div class="hq-tabs">
+      <button class="hq-tab-btn active" id="tab-hq-actions">Накази та підтримка</button>
+      <button class="hq-tab-btn" id="tab-hq-forces">Формування сил</button>
+    </div>
+
+    <div class="actions-wrap" id="hq-actions-content"></div>
+    <div class="actions-wrap" id="hq-forces-content" style="display:none;"></div>
+  </div>
+
+  <!-- Картка бойового підрозділу (z-index: 3000) -->
+  <div id="unit-panel">
+    <div class="panel-header">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div id="unit-panel-svg"></div>
+        <div>
+          <div style="font-size:13.5px;font-weight:700;">
+            <span id="unit-panel-title">Піхота</span>
+            <span class="mode-badge manual" id="unit-mode-badge">🕹️ РУЧНЕ</span>
+          </div>
+          <div style="font-size:11px;color:var(--text-muted);" id="unit-panel-sub">Забезпечення: 100%</div>
+        </div>
+      </div>
+      <button class="btn" id="btn-close-unit">✕</button>
+    </div>
+
+    <div class="control-hint">
+      <b>ПКМ / 1 тап</b> — рух або вогонь • <b>Shift+клік</b> — точка маршруту • <b>Shift+рамка / ⬚</b> — кілька рот • <b>Ctrl+1–5</b> — групи
+    </div>
+
+    <div class="stats-grid" id="unit-panel-stats"></div>
+    <div class="actions-wrap" id="unit-panel-actions"></div>
+  </div>
+
+  <!-- Головне меню (компактне з вкладками) -->
+  <div class="modal-backdrop open" id="modal-menu">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <div>
+          <h2 style="margin:0;font-size:17px;">🎖️ ТАКТИК — Штабна Карта v1.0</h2>
+          <div style="font-size:11px;color:var(--text-muted);">Оперативно-тактичний офлайн-симулятор (Esri ArcGIS / Google / OSM)</div>
+        </div>
+        <button class="btn" id="btn-close-menu">✕</button>
+      </div>
+
+      <div id="commander-profile-bar" class="profile-pill"></div>
+
+      <button class="btn sb-play-btn" id="btn-pwa-install" style="display:none;width:100%;margin-bottom:8px;">📲 Встановити ТАКТИК як офлайн-додаток</button>
+
+      <button class="menu-btn sb-play-btn" id="btn-resume-autosave" style="display:none;margin-bottom:8px;">
+        <div>▶ Продовжити останню операцію<small id="resume-autosave-meta">Збережений стан на карті</small></div>
+        <span>Продовжити ➔</span>
+      </button>
+
+      <button class="menu-btn sb-primary-btn" id="btn-resume-cqb" style="display:none;margin-bottom:8px;">
+        <div>▶ Продовжити вуличний бій (CQB)<small id="resume-cqb-meta">Збережений бій роти</small></div>
+        <span>Продовжити ➔</span>
+      </button>
+
+      <div class="diff-bar">
+        <span class="diff-lbl">Складність ШІ:</span>
+        <button class="btn" data-diff="easy">Новобранець</button>
+        <button class="btn active" data-diff="normal">Штаб</button>
+        <button class="btn" data-diff="hard">Генерал</button>
+        <button class="btn" id="btn-menu-fog" style="margin-left:auto;" title="Приховати ворога поза оглядом у всіх режимах (Операції, 2v2/3v3, CQB, Конструктор)">🌫️ Туман війни: ВИКЛ</button>
+      </div>
+
+      <div class="menu-tabs">
+        <button class="menu-tab-btn active" data-mtab="ops">⚔️ Операції</button>
+        <button class="menu-tab-btn" data-mtab="team">🔥 2v2 / 3v3</button>
+        <button class="menu-tab-btn" data-mtab="cqb">🏙️ Вуличний бій</button>
+        <button class="menu-tab-btn" data-mtab="sandbox">🛠️ Конструктор</button>
+        <button class="menu-tab-btn" data-mtab="guide">📖 Статут</button>
+      </div>
+
+      <!-- Вкладка 1: Операції -->
+      <div class="menu-tab-pane active" id="mtab-ops">
+        <div class="tool-group-lbl">Темп економіки ОУ:</div>
+        <div class="region-chips" id="eco-pace-chips">
+          <button class="btn active" data-ecomult="1">1x Темп ОУ</button>
+          <button class="btn" data-ecomult="1.5">1.5x Активний</button>
+          <button class="btn" data-ecomult="2">2x Швидкий</button>
+        </div>
+
+        <button class="menu-btn" id="btn-start-free">
+          <div>⚔️ Вільна операція (обери точку на карті)<small>Натисніть будь-який район карти (напр. Харкова) • Старт з паузи планування (1000 ОУ)</small></div>
+          <span>1000 ОУ ➔</span>
+        </button>
+
+        <div class="tool-group-lbl" style="margin-top:8px;">Готові тактичні сценарії:</div>
+        <div class="scen-grid">
+          <button class="menu-btn" data-scen="kharkiv">
+            <div>🛡️ Оборона Харкова<small>Оборона міста, ворог іде з полів</small></div><span>➔</span>
+          </button>
+          <button class="menu-btn" data-scen="saltiv">
+            <div>🌉 Сіверський Донець<small>Переправи, штурм плацдарму</small></div><span>➔</span>
+          </button>
+          <button class="menu-btn" data-scen="karpaty">
+            <div>⛰️ Карпатський перевал<small>Гірські проходи, гелікоптери</small></div><span>➔</span>
+          </button>
+          <button class="menu-btn" data-scen="kupiansk">
+            <div>🚂 Куп'янський вузол<small>РЕБ-прикриття, маневрена оборона</small></div><span>➔</span>
+          </button>
+          <button class="menu-btn" data-scen="donbas_breakthrough">
+            <div>💥 Прорив на Краматорськ<small>Танковий кулак, РСЗВ, авіапідтримка</small></div><span>➔</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Вкладка 2: Командні битви -->
+      <div class="menu-tab-pane" id="mtab-team">
+        <div class="tool-group-lbl">Темп економіки ОУ в командному бою:</div>
+        <div class="region-chips">
+          <button class="btn active" data-ecomult="1">1x Стандарт</button>
+          <button class="btn" data-ecomult="1.5">1.5x Активний</button>
+          <button class="btn" data-ecomult="2">2x Швидкий</button>
+        </div>
+        <button class="menu-btn" data-battle="2v2">
+          <div>⚔️ Битва 2 на 2 — Слобожанський рубіж<small>Спільне КСП Корпусу • Ваш батальйон + 1 союзний бот проти 2 ворожих (40 км)</small></div>
+          <span>2v2 ➔</span>
+        </button>
+        <button class="menu-btn" data-battle="3v3">
+          <div>🔥 Битва 3 на 3 — Великий Східний Фронт<small>Спільне КСП Корпусу • Ваш батальйон + 2 союзних боти проти 3 ворожих (60 км)</small></div>
+          <span>3v3 ➔</span>
+        </button>
+      </div>
+
+      <!-- Вкладка 3: Вуличний бій (Google Карта, 1v1 / 2v2 / 3v3) -->
+      <div class="menu-tab-pane" id="mtab-cqb">
+        <div class="tool-group-lbl">Місто / район (бій на реальній Google Карті, без зайвих квадратів):</div>
+        <div class="region-chips" id="cqb-map-chips">
+          <button class="btn active" data-cqb-map="vovchansk">Вовчанськ — Центр</button>
+          <button class="btn" data-cqb-map="irpin">Ірпінь — Переправа</button>
+          <button class="btn" data-cqb-map="toretsk">Торецьк — Промзона</button>
+          <button class="btn" data-cqb-map="bakhmut">Бахмут — Забудова</button>
+          <button class="btn" data-cqb-map="avdiivka">Авдіївка — Промзона</button>
+          <button class="btn" data-cqb-map="kherson">Херсон — Порт</button>
+          <button class="btn" id="btn-cqb-use-view">📍 Поточний центр карти</button>
+        </div>
+
+        <div class="sb-grid-2" style="margin-bottom:6px;">
+          <div>
+            <div class="tool-group-lbl">Формат вуличного бою:</div>
+            <div class="region-chips">
+              <button class="btn active" data-cqb-format="1v1">1 на 1 (1 рота)</button>
+              <button class="btn" data-cqb-format="2v2">2 на 2 (2×2 роти)</button>
+              <button class="btn" data-cqb-format="3v3">3 на 3 (3×3 роти)</button>
+            </div>
+          </div>
+          <div>
+            <div class="tool-group-lbl">Стартові ОП підтримки:</div>
+            <div class="region-chips">
+              <button class="btn active" data-cqb-op="160">160 ОП</button>
+              <button class="btn" data-cqb-op="300">300 ОП</button>
+              <button class="btn" data-cqb-op="unlimited">∞ Безліміт</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-hint" style="margin-bottom:8px;">
+          <b>Рота (~75 ос.):</b> 3 стрілецькі взводи (РПГ, кулемети, стрільці), вогневий (АГС, ПТРК, ПЗРК, Міномет, Санітари), Снайпери, БПЛА/FPV, 1 Танк (Лоб/Борт/Корма) + 2 БМП-2.<br>
+          <b>Укриття:</b> присів на відкритому <b>(+25%)</b>, рубіж <b>(+50%)</b>, квартал/забудова <b>(+65% + блок прострілу)</b>. У <b>2v2 / 3v3</b> союзні роти (бірюзові) приймають накази зверху.<br>
+          <b>Керування:</b> <b>рамка (ЛКМ / палець)</b> — вибір, <b>ПКМ / довгий тап</b> — марш, вогонь або посадка в БМП, <b>ПКМ+тягнути</b> — сектор вогню, <b>1–6</b> — взводи, <b>U</b> — висадка.
+        </div>
+
+        <button class="menu-btn sb-primary-btn" id="btn-start-cqb">
+          <div>🏙️ Почати вуличний бій на Google Карті<small>Кожен боєць і машина — окрема одиниця • Виклик 120мм, диму, РЕБ та Медевак</small></div>
+          <span>В бій ➔</span>
+        </button>
+      </div>
+
+      <!-- Вкладка 4: Конструктор операції (Пісочниця) -->
+      <div class="menu-tab-pane" id="mtab-sandbox">
+        <div class="tool-group-lbl">Точка світу / місто або координати (100% офлайн):</div>
+        <div class="sb-row">
+          <input id="sb-city-input" class="sb-input" type="text" placeholder="Місто (Львів, Бахмут, Париж...) або 50.45, 30.52">
+          <button class="btn" id="btn-sb-search">Знайти</button>
+          <button class="btn" id="btn-sb-use-view" title="Використати центр карти на екрані">📍 Поточна</button>
+        </div>
+        <div class="region-chips" id="sb-city-chips">
+          <button class="btn active" data-sb-city="49.9935,36.2304,11">Харків</button>
+          <button class="btn" data-sb-city="50.4501,30.5234,11">Київ</button>
+          <button class="btn" data-sb-city="49.8397,24.0297,11">Львів</button>
+          <button class="btn" data-sb-city="48.4647,35.0462,11">Дніпро</button>
+          <button class="btn" data-sb-city="46.4825,30.7233,11">Одеса</button>
+          <button class="btn" data-sb-city="47.8388,35.1396,11">Запоріжжя</button>
+          <button class="btn" data-sb-city="48.7390,37.5843,11">Краматорськ</button>
+        </div>
+
+        <div class="tool-group-lbl">Формат і кількість учасників:</div>
+        <div class="region-chips">
+          <button class="btn active" data-sb-format="1v1">1v1</button>
+          <button class="btn" data-sb-format="2v2">2v2</button>
+          <button class="btn" data-sb-format="3v3">3v3</button>
+          <button class="btn" data-sb-format="bot_vs_bot">Бот vs Бот</button>
+          <button class="btn" data-sb-format="free_sandbox">Пісочниця</button>
+        </div>
+
+        <div class="sb-grid-2">
+          <div>
+            <div class="tool-group-lbl">Стартові ОУ:</div>
+            <div class="region-chips">
+              <button class="btn" data-sb-ou="600">600</button>
+              <button class="btn active" data-sb-ou="1200">1200</button>
+              <button class="btn" data-sb-ou="2500">2500</button>
+              <button class="btn" data-sb-ou="unlimited">∞ Безліміт</button>
+            </div>
+          </div>
+          <div>
+            <div class="tool-group-lbl">Темп економіки:</div>
+            <div class="region-chips">
+              <button class="btn" data-sb-eco="1">1x</button>
+              <button class="btn active" data-sb-eco="1.5">1.5x</button>
+              <button class="btn" data-sb-eco="2">2x</button>
+              <button class="btn" data-sb-eco="3">3x</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tool-group-lbl">Правила та механіки бою:</div>
+        <div class="sb-toggles-grid">
+          <button class="btn active" id="btn-sb-shared">КСП: Спільний</button>
+          <button class="btn active" id="btn-sb-fog">Туман війни: ВКЛ</button>
+          <button class="btn active" id="btn-sb-terrain">Рельєф і річки: ВКЛ</button>
+          <button class="btn" id="btn-sb-win">Перемога: Стандарт</button>
+        </div>
+
+        <div class="sb-grid-2" style="margin-top:6px;">
+          <label class="sb-doc-lbl">Доктрина союзників:
+            <select id="sb-ally-doc" class="sb-select">
+              <option value="balanced">Збалансована</option>
+              <option value="armor">Бронетанковий кулак</option>
+              <option value="fire_support">Вогневий вал (Арта)</option>
+              <option value="defense">Глибока оборона</option>
+            </select>
+          </label>
+          <label class="sb-doc-lbl">Доктрина противника:
+            <select id="sb-enemy-doc" class="sb-select">
+              <option value="balanced">Збалансована</option>
+              <option value="armor">Бронетанковий кулак</option>
+              <option value="fire_support">Вогневий вал (Арта)</option>
+              <option value="defense">Глибока оборона</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="sb-launch-row">
+          <button class="menu-btn sb-primary-btn" id="btn-sb-launch-auto">
+            <div>⚡ Авто-розстановка і Редактор<small>Створити штаби, вузли й рельєф у точці та відкрити редактор</small></div>
+            <span>Старт ➔</span>
+          </button>
+          <button class="menu-btn" id="btn-sb-launch-empty">
+            <div>🗺️ Порожня карта<small>Лише чистий рельєф для ручного будування</small></div>
+            <span>Редактор ➔</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Вкладка 4: Статут -->
+      <div class="menu-tab-pane" id="mtab-guide">
+        <div class="tool-group-lbl">Короткий довідник командира:</div>
+        <div class="scen-grid" style="margin-bottom:8px;">
+          <button class="btn" data-mgtab="g1">🏛️ КСП, Пауза, Поповнення</button>
+          <button class="btn" data-mgtab="g2">🕹️ Управління та Групи</button>
+          <button class="btn" data-mgtab="g3">🎯 Арта, ППО, Дальності</button>
+          <button class="btn" data-mgtab="g4">🌲 Рельєф, Мости, Army Map</button>
+          <button class="btn" data-mgtab="g5" style="grid-column:span 2;">🏙️ Вуличний бій (CQB)</button>
+        </div>
+        <button class="menu-btn" id="btn-menu-guide">
+          <div>📖 Відкрити повний Бойовий Статут<small>Усі актуальні дальності, управління групами, формули та умови перемоги</small></div>
+          <span>Читати ➔</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Експорт / Імпорт Редактора -->
+  <div class="modal-backdrop" id="modal-io">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 style="margin:0;font-size:16px;">💾 Збереження та Експорт/Імпорт сценарію</h2>
+        <button class="btn" id="btn-close-io">✕</button>
+      </div>
+      <div class="grid-2">
+        <button class="btn active" id="btn-ls-save">Зберегти у браузер</button>
+        <button class="btn" id="btn-ls-load">Завантажити з браузера</button>
+      </div>
+      <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">JSON-код операції:</div>
+      <textarea class="code-box" id="io-textarea" placeholder="Натисніть «Експорт JSON», щоб отримати код..."></textarea>
+      <div class="grid-2" style="margin-top:8px;margin-bottom:0;">
+        <button class="btn" id="btn-json-export">Експорт JSON</button>
+        <button class="btn active" id="btn-json-import">Імпорт JSON</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Фінальне вікно Перемоги / Поразки (AAR) -->
+  <div class="modal-backdrop" id="modal-endgame">
+    <div class="modal-box" style="text-align:center;">
+      <h2 id="endgame-title" style="margin:0 0 6px 0;font-size:20px;">ПЕРЕМОГА</h2>
+      <p id="endgame-desc" style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">Усі пункти управління противника знищено.</p>
+      <div id="endgame-aar" class="aar-grid"></div>
+      <div class="aar-actions">
+        <button class="btn" id="btn-end-restart">🔄 Рестарт бою</button>
+        <button class="btn" id="btn-end-continue">👁️ Огляд карти</button>
+        <button class="btn active" id="btn-end-menu">🏠 В головне меню</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Бойовий статут / Навчання -->
+  <div class="modal-backdrop" id="modal-guide">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 style="margin:0;font-size:17px;">📖 Бойовий Статут (Актуальний)</h2>
+        <button class="btn" id="btn-close-guide">✕</button>
+      </div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="btn active" data-gtab="g1">1. КСП і Логістика</button>
+        <button class="btn" data-gtab="g2">2. Управління та Групи</button>
+        <button class="btn" data-gtab="g3">3. Арта, ППО і Дальності</button>
+        <button class="btn" data-gtab="g4">4. Рельєф та Army Map</button>
+        <button class="btn" data-gtab="g5">5. Вуличний бій (CQB)</button>
+      </div>
+      <div class="tab-pane active" id="gtab-g1">
+        <p><b>Вертикаль КСП, Логістика та Перемога:</b><br>
+        • <b>XXX КСП Корпусу</b> (радіус 60 км, 700 ОУ, стаціонарний) ➔ <b>X КСП Бригади</b> (30 км, 400 ОУ) ➔ <b>|| Штаб Батальйону</b> (12 км, 150 ОУ) ➔ <b>Роти та взводи</b>. При зміні позиції КСП на марші розгортається <b>6 сек</b>.<br>
+        • <b>Стартова пауза планування:</b> кожна операція починається на паузі — переставте війська (кліком на відстані <b>≥ 4 км</b> від ворога) або задайте стартові маршрути й натисніть <b>«▶ Почати бій»</b>.<br>
+        • <b>Постачання та поповнення:</b> лінія перерізається (<b>ВІДРІЗАНО</b>) лише тоді, коли наземний ворог заходить фізично <i>між</i> КСП і підрозділом. У радіусі <b>5.5 км</b> від розгорнутого КСП діє швидке поповнення (<b>+6 HP/с</b> і <b>+5.5 БК/с</b>, індикатор <b style="color:#4ade80;">++</b>), у полі на місці — <b>+2.2 HP/с</b> (<b style="color:#86efac;">+</b>). <b>Оперативний конвой</b> (100 ОУ) одразу відновлює 100% БК і +35% боєздатності.<br>
+        • <b>Умова перемоги:</b> стратегічні вузли <b>★</b> дають по <b>+18 ОУ/10с</b>, але <b>Перемога чи Поразка зараховується лише після повного знищення всіх сил і штабів противника</b>.</p>
+      </div>
+      <div class="tab-pane" id="gtab-g2">
+        <p><b>Управління боєм в Операціях:</b><br>
+        • <b>Вибір і групи:</b> ЛКМ — 1 підрозділ; <b>Shift+ЛКМ</b> — додати/зняти; <b>Shift + потягнути мишею</b> або кнопка <b>⬚ Рамка</b> зверху — виділення рамкою кількох рот. <b>Ctrl+1–5</b> зберігає групу, <b>1–5</b> швидко її вибирає.<br>
+        • <b>Накази:</b> <b>ПКМ</b> (або 1 клік/тап) по карті — рух шеренгою в точку; по ворогу — атака на <b>85% дальності</b> (наведіть мишку на ворога для підказки <i>✓ У дальності / ✖ Поза дальністю</i>).<br>
+        • <b>Маршрут по точках:</b> <b>Shift + ПКМ/клік</b> або кнопка <b>📍 +Точка маршруту</b> додає до 8 проміжних точок для обходу флангів чи виходу на міст.<br>
+        • <b>Ротація та Авто:</b> <b>🔄 Ротація в тил</b> автоматично відводить побиту роту до КСП на швидке поповнення (після відновлення до ≥ 95% HP вона стане в оборону). <b>Пробіл</b> — пауза/пуск, <b>Esc</b> — скинути дію, <b>«Передати Штабу»</b> — передати під авто-управління ШБ.</p>
+      </div>
+      <div class="tab-pane" id="gtab-g3">
+        <p><b>Актуальні дальності, Артилерія та ППО:</b><br>
+        • <b>Прямий бій:</b> Піхота — <b>1.7 км</b> (огляд 2.4 км), Інженери — <b>1.4 км</b>, Мех. рота — <b>2.4 км</b> (огляд 2.9 км), Танкова рота — <b>3.3 км</b> (огляд 3.5 км), Ударний гелікоптер — <b>4.8 км</b>.<br>
+        • <b>Артилерія та Контрбатарейка:</b> <b>САУ</b> — <b>12.4 км</b> (мін. 0.9 км, залп 3 сн., перезар. 18с); <b>РСЗВ «Град»</b> — <b>17.0 км</b> (мін. 1.5 км, 10 рак., перезар. 35с). Після 2 залпів з одного місця з'являється мітка <b>ЗАСІЧКА ПУСКУ</b> (22с) — тисніть прямо по ній або кнопку <b>🎯 Контрбатарейка</b> зверху, щоб миттєво накрити батарею ворога.<br>
+        • <b>ППО, РЕБ і Розвідка:</b> <b>ЗРК ППО</b> тримає купол <b>11 км</b> активний / <b>5.2 км</b> засідка; <b>РЕБ</b> глушить БПЛА і FPV у радіусі <b>4.5 км</b>; <b>БПЛА</b> дає огляд <b>6.8 км</b>. За знищення ворога нараховується бонус <b>30% вартості в ОУ</b> (мін. 15 ОУ).</p>
+      </div>
+      <div class="tab-pane" id="gtab-g4">
+        <p><b>Рельєф, Інженери, Army Map та Офлайн:</b><br>
+        • <b>Модифікатори місцевості:</b> <b>🌾 Поле</b> (100% швидк., +15% шкоди по броні та фугасу), <b>🌲 Ліс</b> (+35% зах. піхоти, 55% швидк. техніки, 85% дальність техніки), <b>🏙️ Забудова</b> (+50% зах. піхоти, +25% протитанкового урону, 45% швидк. техніки, -45% фугасу), <b>🌊 Річка</b> (непрохідна для техніки без мосту/понтону, +60% вразливість у воді).<br>
+        • <b>Інженери:</b> наводять понтони (50 ОУ, 7с), мінують (40 ОУ), розміновують, ремонтують/підривають мости (60 ОУ) та прискорюють окопування союзників у радіусі 1 км у <b>1.5×</b>.<br>
+        • <b>Army Map та Офлайн:</b> вогневі мішки, фазні лінії, стрілки, СП (30 ОУ, огляд 4.5 км) та далекомір. Для офлайн-гри на телефоні відкрийте <b>🗺️ Карта ➔ 📥 Закешувати район</b> або використовуйте Тактичну сітку.</p>
+      </div>
+      <div class="tab-pane" id="gtab-g5">
+        <p><b>Вуличний бій (CQB — режим окремої роти):</b><br>
+        • Окремий тактичний режим без перетину з Операціями. Під вашим командуванням рота зі взводів (<b>1–6</b>), розосереджена на широкій ділянці забудови: піхота, кулемети, РПГ, снайпер, АГС, ПТРК, ПЗРК, міномет 82мм, FPV-оператор, медик, <b>Танк</b> і <b>БМП-2</b>.<br>
+        • <b>Пауза планування:</b> кожен бій починається на паузі — переставте взводи й техніку на вигідні стартові позиції (кліком у безпечній зоні) і натисніть <b>«▶ Почати бій»</b>.<br>
+        • <b>Управління та Туман війни:</b> <b>ЛКМ рамкою</b> / <b>🪖 Склад роти</b> — вибір бійців; <b>ПКМ</b> — рух / укриття (+25/+50/+65%) / вогонь; <b>ПКМ + потягнути</b> — сектор вогню та лоб броні; <b>U</b> — висадка з БМП-2. Універсальний <b>Туман війни</b> вмикається у стартовому меню для всіх режимів.<br>
+        • <b>Перемога в місті:</b> настає лише при <b>повному знищенні всіх бійців і техніки противника</b> (орієнтири ★ дають додаткові ОП для підтримки 120мм, диму, РЕБ та підкріплень).</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="onboarding-tip" style="display:none;">
+    <div class="onb-head">
+      <b id="onb-title">Швидкий старт</b>
+      <button class="btn" id="btn-onboarding-dismiss">✔ Зрозуміло</button>
+    </div>
+    <div id="onb-body" class="onb-body"></div>
+  </div>
+  <div id="terrain-cursor-badge"></div>
+  <div id="toast"></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/terrain.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/sandbox.js"></script>
+  <script src="js/combat.js"></script>
+  <script src="js/cqb/cqb-config.js"></script>
+  <script src="js/cqb/cqb-geo.js"></script>
+  <script src="js/cqb/cqb-engine.js"></script>
+  <script src="js/cqb/cqb-render.js"></script>
+  <script src="js/cqb/cqb-input-ui.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
